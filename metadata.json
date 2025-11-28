@@ -1,0 +1,5 @@
+{
+  "name": "TradeMaster India",
+  "description": "A real-time trading strategy tester for the Indian Stock Market. Simulate trades, track P&L, and analyze strategies with Gemini AI.",
+  "requestFramePermissions": []
+}
