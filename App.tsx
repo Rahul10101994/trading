@@ -3,9 +3,13 @@ import { Trade, TradeStatus, ConnectionStatus } from './types';
 import TradeForm from './components/TradeForm';
 import TradeList from './components/TradeList';
 import { analyzeTradeStrategy, fetchLivePriceEstimate } from './services/geminiService';
-import { Activity, Wifi, WifiOff, BarChart3, X, BrainCircuit, RefreshCw } from 'lucide-react';
+import { Activity, Wifi, WifiOff, BarChart3, X, BrainCircuit, RefreshCw, Key, ShieldCheck, Loader2 } from 'lucide-react';
 
 const App: React.FC = () => {
+  // API Key State
+  const [hasKey, setHasKey] = useState<boolean>(false);
+  const [isCheckingKey, setIsCheckingKey] = useState<boolean>(true);
+
   const [trades, setTrades] = useState<Trade[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(ConnectionStatus.CONNECTED);
   const [analyzing, setAnalyzing] = useState<boolean>(false);
@@ -20,6 +24,40 @@ const App: React.FC = () => {
   useEffect(() => {
     tradesRef.current = trades;
   }, [trades]);
+
+  // Check for API Key on mount
+  useEffect(() => {
+    const checkKey = async () => {
+      try {
+        if (window.aistudio) {
+          const hasSelected = await window.aistudio.hasSelectedApiKey();
+          setHasKey(hasSelected);
+        } else {
+          // Fallback if not running in AI Studio (e.g., local dev), assume true if logic allows or handle gracefully
+          // For this specific environment, we assume true if window.aistudio is missing to avoid blocking local dev
+          setHasKey(true); 
+        }
+      } catch (e) {
+        console.error("Error checking API key status:", e);
+        setHasKey(false);
+      } finally {
+        setIsCheckingKey(false);
+      }
+    };
+    checkKey();
+  }, []);
+
+  const handleSelectKey = async () => {
+    if (window.aistudio) {
+      try {
+        await window.aistudio.openSelectKey();
+        // Race condition mitigation: assume success after the dialog closes/returns
+        setHasKey(true);
+      } catch (e) {
+        console.error("Error selecting key:", e);
+      }
+    }
+  };
 
   const playSound = (type: 'profit' | 'loss') => {
     try {
@@ -84,6 +122,7 @@ const App: React.FC = () => {
   // Live Price Polling Logic
   const fetchPrices = useCallback(async () => {
     if (connectionStatus === ConnectionStatus.DISCONNECTED) return;
+    if (!hasKey) return; // Don't fetch if no key
 
     const currentTrades = tradesRef.current;
     const openTrades = currentTrades.filter(t => t.status === TradeStatus.OPEN);
@@ -138,13 +177,13 @@ const App: React.FC = () => {
       });
     });
     setLastUpdated(new Date());
-  }, [connectionStatus]);
+  }, [connectionStatus, hasKey]);
 
   // Set up polling interval
   useEffect(() => {
     let intervalId: ReturnType<typeof setInterval>;
 
-    if (connectionStatus === ConnectionStatus.CONNECTED) {
+    if (connectionStatus === ConnectionStatus.CONNECTED && hasKey) {
       // Initial fetch
       fetchPrices();
       // Poll every 10 seconds to respect API limits while feeling "live"
@@ -154,7 +193,55 @@ const App: React.FC = () => {
     return () => {
       if (intervalId) clearInterval(intervalId);
     };
-  }, [connectionStatus, fetchPrices]);
+  }, [connectionStatus, fetchPrices, hasKey]);
+
+  if (isCheckingKey) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <Loader2 className="animate-spin text-blue-500" size={32} />
+      </div>
+    );
+  }
+
+  if (!hasKey) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl text-center relative overflow-hidden">
+          {/* Background decoration */}
+          <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-purple-500"></div>
+          
+          <div className="bg-slate-800 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg shadow-black/20">
+            <Key className="text-blue-400" size={36} />
+          </div>
+          
+          <h1 className="text-2xl font-bold text-white mb-2 tracking-tight">Setup API Key</h1>
+          <p className="text-slate-400 mb-8 leading-relaxed text-sm">
+            To simulate live market data via Google Search and analyze strategies with Gemini AI, TradeMaster India requires a valid API key.
+          </p>
+          
+          <button 
+            onClick={handleSelectKey}
+            className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3.5 px-6 rounded-xl transition-all flex items-center justify-center gap-2 mb-6 group shadow-lg shadow-blue-900/20"
+          >
+            <ShieldCheck size={20} className="group-hover:scale-110 transition-transform" />
+            <span>Select Google Cloud API Key</span>
+          </button>
+
+          <div className="text-xs text-slate-500 border-t border-slate-800 pt-6">
+            <p className="mb-1">This uses your own Google Cloud Project.</p>
+            <a 
+              href="https://ai.google.dev/gemini-api/docs/billing" 
+              target="_blank" 
+              rel="noopener noreferrer"
+              className="text-blue-400 hover:text-blue-300 underline transition-colors"
+            >
+              View Billing Documentation
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-200 pb-20">
@@ -162,7 +249,7 @@ const App: React.FC = () => {
       <header className="sticky top-0 z-10 bg-slate-900/80 backdrop-blur-md border-b border-slate-800">
         <div className="max-w-6xl mx-auto px-4 py-4 flex justify-between items-center">
           <div className="flex items-center gap-2">
-            <div className="bg-blue-600 p-2 rounded-lg">
+            <div className="bg-blue-600 p-2 rounded-lg shadow-lg shadow-blue-900/20">
               <Activity className="text-white" size={24} />
             </div>
             <div>
@@ -200,13 +287,13 @@ const App: React.FC = () => {
         
         {/* Intro / Stats */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg">
              <div className="text-slate-400 text-sm font-medium mb-1">Active Positions</div>
              <div className="text-2xl font-bold text-white">
                 {trades.filter(t => t.status === TradeStatus.OPEN).length}
              </div>
           </div>
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl">
+          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl shadow-lg">
              <div className="text-slate-400 text-sm font-medium mb-1">Win Rate</div>
              <div className="text-2xl font-bold text-green-400">
                 {(() => {
@@ -217,7 +304,7 @@ const App: React.FC = () => {
                 })()}
              </div>
           </div>
-          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl flex items-center justify-between">
+          <div className="bg-slate-900 border border-slate-800 p-5 rounded-xl flex items-center justify-between shadow-lg">
               <div>
                  <div className="text-slate-400 text-sm font-medium mb-1">Market Connection</div>
                  <div className="flex items-center gap-2">
